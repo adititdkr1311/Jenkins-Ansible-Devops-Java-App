@@ -1,0 +1,7 @@
+-- Build and Deploy Java Application (AddressBook) on tomcat using Jenkins pipeline with 
+	  - master-agent setup 
+	  - parallel stage execution
+	  - approval script for deployment
+	  - slack integration for post deploy notification
+      - dockerhub for image store 	  
+	  - Ansible playbooks for deloyment

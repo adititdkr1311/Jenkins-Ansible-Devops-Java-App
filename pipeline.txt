@@ -1,0 +1,140 @@
+pipeline{
+
+  tools{
+    maven 'mymaven'
+  }
+
+  environment {
+    DOCKER_IMAGE = 'adititdkr13/myimagejenkins'
+    // This is the ID of the credential you created in Jenkins
+    DOCKER_CREDENTIALS_ID = 'dockerhub-credentials'
+   }
+
+  agent any
+
+  stages {
+
+    stage('Clone a Repo'){
+       steps{
+          git 'https://github.com/adititdkr1311/Jenkins-Ansible-Devops-Java-App.git'
+         }
+     }
+
+    stage('Compile the code'){
+       steps{
+          sh 'mvn compile'
+       }
+    }
+
+    stage ('Parallel Execution') {
+       parallel{
+
+           stage('Code Review')
+           {
+              steps{
+                 sh 'mvn pmd:pmd'
+              }
+              post{
+                 success{
+                      recordIssues sourceCodeRetention: 'LAST_BUILD', tools: [pmdParser(pattern: '**/pmd.xml')]
+                  }
+                }
+           }
+
+          stage('Test Code')
+          {
+             steps{
+                sh 'mvn test'
+             }
+             post{
+                success{
+                      junit 'target/surefire-reports/*.xml'
+                  }
+                }
+           }
+             }
+    }
+
+    stage('Package'){
+           steps{
+               sh 'mvn clean install package'
+               script{
+               timeout(time: 10, unit: 'MINUTES'){
+               input(id: 'DeployGate', message: 'Continue to Deploy', ok: 'Deploy')
+               }
+               }
+           }
+       }
+
+     stage('Build and Push Docker Image') {
+           steps {
+               script {
+                   // Use the Docker Pipeline plugin's helper to securely handle credentials
+                   withDockerRegistry([credentialsId: DOCKER_CREDENTIALS_ID]) {
+
+                       // Define the full image name with the build number tag
+                       def imageNameWithTag = "$DOCKER_IMAGE:$BUILD_NUMBER"
+
+                       echo "Building image: ${imageNameWithTag}"
+                       // Build the image with the final tag directly
+                       sh "docker build -t ${imageNameWithTag} ."
+
+                       echo "Pushing image: ${imageNameWithTag}"
+                       // Push the image
+                       sh "docker push ${imageNameWithTag}"
+                   }
+               }
+           }
+       }
+
+       stage('run installation playbook on workers') {
+           steps {
+               ansiblePlaybook(
+                   playbook: 'playbookInstall.yml',
+                   inventory: 'inventory.ini',
+                   credentialsId: 'worker-node-ssh-creds',
+                   installation: 'ansible2'
+                 )
+                }
+       }
+
+       stage('Deploy Code on workers') {
+           steps {
+               script {
+                     def imageNameWithTag = "$DOCKER_IMAGE:$BUILD_NUMBER"
+
+                  ansiblePlaybook(
+                      playbook: 'playbookCICD.yml',
+                      inventory: 'inventory.ini',
+                      credentialsId: 'worker-node-ssh-creds',
+                      extras: "-e 'docker_image_name=${imageNameWithTag}'"
+                    )
+                  }
+                }
+        }
+
+   }
+
+   post {
+      success {
+         script {
+            def message = "Deployment of *${env.JOB_NAME}* #${env.BUILD_NUMBER} to production was *SUCCESSFUL*! \nView build: ${env.BUILD_URL}"
+            slackSend(
+                channel: '#my-channel',
+                color: 'good',
+                message: message
+              )
+           }
+      }
+      failure {
+          script {
+             def message = "Deployment of *${env.JOB_NAME}* #${env.BUILD_NUMBER} to production *FAILED*! \nView build: ${env.BUILD_URL}"
+             slackSend(
+                 channel: '#my-channel',
+                 color: 'danger',
+                 message: message
+               )
+           }
+       }
+    }
+}

@@ -1,0 +1,17 @@
+- name: Deploy code
+  hosts: webserver
+  become: true
+  tasks:
+    - name: Stop the existing application container
+      command: docker stop my-app-container
+      ignore_errors: yes
+
+    - name: Remove the old application container
+      command: docker rm my-app-container
+      ignore_errors: yes
+
+    - name: Pull the specified image from Docker Hub
+      command: "docker pull {{ docker_image_name }}"
+
+    - name: Run the new application container
+      command: "docker run -d -p 8080:8080 --name my-app-container {{ docker_image_name }}"
